@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Lock, Mail, Moon, Sun, UserPlus, ArrowRight, FolderSearch } from 'lucide-react';
+import { Lock, User, Moon, Sun, UserPlus, ArrowRight, FolderSearch, Eye, EyeOff } from 'lucide-react';
 import { parseJsonSafe } from '../utils/safeFetch';
 import type { AuthSession } from '../types/edocs';
 
@@ -22,24 +22,35 @@ export const LoginView: React.FC<LoginViewProps> = ({
 }) => {
   const [authTab, setAuthTab] = useState<'google' | 'workspace'>('google');
   const [hasPasswordAdmin, setHasPasswordAdmin] = useState<boolean>(true);
+  const [suggestedAdminUsername, setSuggestedAdminUsername] = useState<string>('admin');
   const [suggestedAdminEmail, setSuggestedAdminEmail] = useState<string>('');
   const [setupMode, setSetupMode] = useState<boolean>(false);
 
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
     fetch('/api/auth/bootstrap-status')
-      .then((res) => parseJsonSafe<{ hasPasswordAdmin?: boolean; primaryAdminEmail?: string }>(res))
+      .then((res) =>
+        parseJsonSafe<{
+          hasPasswordAdmin?: boolean;
+          primaryAdminEmail?: string;
+          suggestedAdminUsername?: string;
+        }>(res)
+      )
       .then((data) => {
         if (!active) return;
         setHasPasswordAdmin(Boolean(data.hasPasswordAdmin));
         if (data.primaryAdminEmail) {
           setSuggestedAdminEmail(data.primaryAdminEmail);
+        }
+        if (data.suggestedAdminUsername) {
+          setSuggestedAdminUsername(data.suggestedAdminUsername);
         }
       })
       .catch(() => {
@@ -56,10 +67,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setSubmitting(true);
     try {
       const endpoint = setupMode ? '/api/auth/bootstrap-admin' : '/api/auth/login';
+      const bodyPayload = setupMode
+        ? {
+            name: name.trim() || 'Admin',
+            username: identifier.trim(),
+            email: identifier.includes('@') ? identifier.trim() : suggestedAdminEmail || undefined,
+            password,
+          }
+        : {
+            identifier: identifier.trim(),
+            password,
+          };
+
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(setupMode ? { name, email, password } : { email, password }),
+        body: JSON.stringify(bodyPayload),
       });
       const data = await parseJsonSafe<AuthSession & { error?: string }>(res);
       if (!res.ok) {
@@ -145,7 +168,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1C1C1E] dark:hover:text-white'
               }`}
             >
-              Login Tim
+              Username & Sandi
             </button>
           </div>
 
@@ -207,20 +230,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
               {!hasPasswordAdmin && (
                 <div className="flex items-center justify-between text-xs pb-1">
                   <span className="text-[#48484A] dark:text-[#AEAEB2]">
-                    {setupMode ? 'Buat Admin pertama' : 'Belum ada kata sandi Admin'}
+                    {setupMode ? 'Buat Admin pertama' : 'Belum buat sandi Admin?'}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       setSetupMode(!setupMode);
-                      if (!setupMode && suggestedAdminEmail && !email) {
-                        setEmail(suggestedAdminEmail);
+                      if (!setupMode && !identifier) {
+                        setIdentifier(suggestedAdminUsername || 'admin');
                       }
                     }}
                     className="font-semibold text-[#007AFF] hover:underline flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>{setupMode ? 'Kembali' : 'Klaim Admin'}</span>
+                    <span>{setupMode ? 'Kembali' : 'Buat Login Admin'}</span>
                   </button>
                 </div>
               )}
@@ -228,7 +251,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               {setupMode && (
                 <div>
                   <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
-                    Nama Lengkap
+                    Nama Tampilan
                   </label>
                   <input
                     type="text"
@@ -243,16 +266,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
               <div>
                 <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
-                  Email Pengguna
+                  {setupMode ? 'Username Admin' : 'Username atau Email'}
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-[#8E8E93] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <User className="w-4 h-4 text-[#8E8E93] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="email"
+                    type="text"
                     required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nama@perusahaan.com"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder={setupMode ? 'admin' : 'admin atau email@domain.com'}
                     className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-white/80 dark:bg-[#2C2C2E]/90 border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                 </div>
@@ -265,14 +288,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 <div className="relative">
                   <Lock className="w-4 h-4 text-[#8E8E93] absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={8}
+                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimal 8 karakter"
-                    className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-white/80 dark:bg-[#2C2C2E]/90 border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                    placeholder="Minimal 6 karakter"
+                    className="w-full h-11 pl-10 pr-10 rounded-xl bg-white/80 dark:bg-[#2C2C2E]/90 border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label={showPassword ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8E8E93] hover:text-[#1C1C1E] dark:hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
@@ -281,7 +312,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 disabled={submitting}
                 className="w-full h-11 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-display font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
-                <span>{submitting ? 'Memproses...' : setupMode ? 'Buat Admin & Masuk' : 'Masuk dengan Email'}</span>
+                <span>{submitting ? 'Memproses...' : setupMode ? 'Simpan Admin & Masuk' : 'Masuk Sekarang'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

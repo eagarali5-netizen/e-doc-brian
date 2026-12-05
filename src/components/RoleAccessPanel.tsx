@@ -10,6 +10,7 @@ import {
   EyeOff,
   KeyRound,
   Copy,
+  UserCog,
 } from 'lucide-react';
 import { parseJsonSafe } from '../utils/safeFetch';
 import type { DocCategory, UserRole, WorkspaceUser } from '../types/edocs';
@@ -33,8 +34,8 @@ const ALL_CATS: DocCategory[] = [
 const ROLES: UserRole[] = ['Editor', 'Viewer', 'Admin'];
 
 function generateStrongPassword(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$';
-  const bytes = new Uint8Array(12);
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = new Uint8Array(10);
   crypto.getRandomValues(bytes);
   let out = '';
   for (let i = 0; i < bytes.length; i += 1) {
@@ -48,12 +49,21 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
   currentUser,
 }) => {
   const [users, setUsers] = useState<WorkspaceUser[]>([]);
+  const [isVercel, setIsVercel] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Admin self-credential settings (Username & Password)
+  const [adminUsername, setAdminUsername] = useState(currentUser.username || 'admin');
+  const [adminDisplayName, setAdminDisplayName] = useState(currentUser.name);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [showAdminPass, setShowAdminPass] = useState(false);
+  const [savingAdminCreds, setSavingAdminCreds] = useState(false);
+
   // Add user form
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>('Editor');
   const [password, setPassword] = useState('');
@@ -64,6 +74,7 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
   // Newly created credential banner for sharing
   const [createdCredentials, setCreatedCredentials] = useState<{
     name: string;
+    username?: string;
     email: string;
     role: UserRole;
     password?: string;
@@ -73,6 +84,7 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
   // Edit user modal
   const [editingUser, setEditingUser] = useState<WorkspaceUser | null>(null);
   const [editName, setEditName] = useState('');
+  const [editUsername, setEditUsername] = useState('');
   const [editRole, setEditRole] = useState<UserRole>('Editor');
   const [editCats, setEditCats] = useState<DocCategory[]>(['Semua']);
   const [editPassword, setEditPassword] = useState('');
@@ -89,9 +101,14 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
       const res = await fetch('/api/users', {
         headers: { Authorization: `Bearer ${sessionToken}` },
       });
-      const data = await parseJsonSafe<{ users?: WorkspaceUser[]; error?: string }>(res);
+      const data = await parseJsonSafe<{
+        users?: WorkspaceUser[];
+        isVercel?: boolean;
+        error?: string;
+      }>(res);
       if (!res.ok) throw new Error(data.error || 'Gagal memuat daftar pengguna');
       setUsers(data.users || []);
+      setIsVercel(Boolean(data.isVercel));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat pengguna');
     } finally {
@@ -112,6 +129,40 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
     return next.length > 0 ? next : ['Semua'];
   };
 
+  const handleSaveAdminCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    setSavingAdminCreds(true);
+    try {
+      const res = await fetch('/api/auth/my-credentials', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${sessionToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          username: adminUsername.trim(),
+          name: adminDisplayName.trim(),
+          password: adminPassword.trim() || undefined,
+        }),
+      });
+      const data = await parseJsonSafe<{ user?: WorkspaceUser; error?: string }>(res);
+      if (!res.ok) throw new Error(data.error || 'Gagal menyimpan kredensial Admin');
+      if (data.user) {
+        setUsers((prev) => prev.map((u) => (u.id === data.user!.id ? data.user! : u)));
+      }
+      setAdminPassword('');
+      setFeedback(
+        `Login Username Admin aktif! Anda kini bisa masuk via Google ATAU username "${adminUsername.trim()}".`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memperbarui kredensial Admin');
+    } finally {
+      setSavingAdminCreds(false);
+    }
+  };
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -129,6 +180,7 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
         },
         body: JSON.stringify({
           name: name.trim(),
+          username: username.trim() || undefined,
           email: email.trim(),
           role,
           allowedCategories: selectedCats,
@@ -141,12 +193,14 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
         setUsers((prev) => [...prev, data.user!]);
         setCreatedCredentials({
           name: data.user.name,
+          username: data.user.username,
           email: data.user.email,
           role: data.user.role,
           password: cleanPassword || undefined,
         });
       }
       setName('');
+      setUsername('');
       setEmail('');
       setPassword('');
       setRole('Editor');
@@ -162,6 +216,7 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
   const openEditModal = (u: WorkspaceUser) => {
     setEditingUser(u);
     setEditName(u.name);
+    setEditUsername(u.username || '');
     setEditRole(u.role);
     setEditCats(u.allowedCategories.length > 0 ? u.allowedCategories : ['Semua']);
     setEditPassword('');
@@ -182,6 +237,7 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
         },
         body: JSON.stringify({
           name: editName.trim(),
+          username: editUsername.trim(),
           role: editRole,
           allowedCategories: editCats,
           password: editPassword.trim() || undefined,
@@ -225,11 +281,14 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
     if (!createdCredentials) return;
     const lines = [
       `Akses E-Docs (${createdCredentials.role})`,
+      createdCredentials.username ? `Username: ${createdCredentials.username}` : '',
       `Email: ${createdCredentials.email}`,
       createdCredentials.password
-        ? `Kata Sandi (Login Tim): ${createdCredentials.password}`
+        ? `Kata Sandi: ${createdCredentials.password}`
         : 'Metode Login: Sign in with Google menggunakan email tersebut',
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
     await navigator.clipboard.writeText(lines);
     setCopiedCreds(true);
     setTimeout(() => setCopiedCreds(false), 2000);
@@ -237,6 +296,94 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Admin Simple Username & Password Configuration Card */}
+      {isAdmin && (
+        <section className="rounded-[22px] bg-white dark:bg-[#1C1C1E] border border-black/[0.07] dark:border-white/[0.09] p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-[#007AFF]/12 text-[#007AFF] flex items-center justify-center shrink-0">
+                <UserCog className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="font-display font-bold text-base">
+                  Kredensial Login Admin (Username & Sandi)
+                </h2>
+                <p className="text-xs text-[#6E6E73] dark:text-[#98989D]">
+                  Atur username dan sandi sederhana agar Anda bisa masuk lewat tab Username & Sandi selain Google Login.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveAdminCredentials} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
+                Nama Tampilan
+              </label>
+              <input
+                type="text"
+                required
+                value={adminDisplayName}
+                onChange={(e) => setAdminDisplayName(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
+                Username Admin
+              </label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={adminUsername}
+                onChange={(e) => setAdminUsername(e.target.value)}
+                placeholder="admin"
+                className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
+                Kata Sandi Baru (min. 6)
+              </label>
+              <div className="relative">
+                <input
+                  type={showAdminPass ? 'text' : 'password'}
+                  minLength={6}
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="Isi sandi Admin"
+                  className="w-full h-10 pl-3 pr-9 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPass((s) => !s)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E8E93]"
+                >
+                  {showAdminPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingAdminCreds}
+              className="h-10 px-4 rounded-xl bg-[#007AFF] hover:bg-[#0066D6] text-white font-display font-semibold text-xs transition-colors disabled:opacity-50 whitespace-nowrap"
+            >
+              {savingAdminCreds ? 'Menyimpan...' : 'Simpan Login Admin'}
+            </button>
+          </form>
+
+          {isVercel && (
+            <p className="mt-3 text-[11px] text-[#6E6E73] dark:text-[#98989D]">
+              Catatan Vercel: Agar username & sandi Admin tetap permanen meski fungsi serverless restart, Anda juga dapat mengisi <code className="font-mono">ADMIN_USERNAME</code> dan <code className="font-mono">ADMIN_PASSCODE</code> di Environment Variables Vercel.
+            </p>
+          )}
+        </section>
+      )}
+
       {/* Role Capabilities Overview Bento */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="rounded-[22px] bg-white dark:bg-[#1C1C1E] border border-black/[0.07] dark:border-white/[0.09] p-5">
@@ -289,12 +436,17 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
               Kredensial Pengguna Baru Siap Digunakan
             </div>
             <div className="text-[#3A3A3C] dark:text-[#AEAEB2]">
+              {createdCredentials.username && (
+                <>
+                  Username: <strong className="font-mono">{createdCredentials.username}</strong> ·{' '}
+                </>
+              )}
               Email: <strong className="font-mono">{createdCredentials.email}</strong> · Peran:{' '}
               <strong>{createdCredentials.role}</strong>
               {createdCredentials.password ? (
                 <>
                   {' '}
-                  · Sandi Login Tim: <strong className="font-mono">{createdCredentials.password}</strong>
+                  · Sandi: <strong className="font-mono">{createdCredentials.password}</strong>
                 </>
               ) : (
                 ' · Masuk via Sign in with Google'
@@ -346,6 +498,11 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
                     <div className="min-w-0">
                       <div className="font-display font-semibold text-sm flex items-center gap-2">
                         <span className="truncate">{u.name}</span>
+                        {u.username && (
+                          <span className="text-[11px] font-mono text-[#6E6E73] dark:text-[#98989D]">
+                            @{u.username}
+                          </span>
+                        )}
                         {isSelf && (
                           <span className="text-[11px] font-medium text-[#007AFF]">
                             (Anda)
@@ -400,22 +557,36 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
               <h2 className="font-display font-bold text-base">Tambah Pengguna Baru</h2>
             </div>
             <p className="text-xs text-[#6E6E73] dark:text-[#98989D] mb-4">
-              Tambahkan Editor atau Viewer agar tim dapat masuk ke E-Docs sesuai batas kategori.
+              Tambahkan Editor atau Viewer agar tim dapat masuk menggunakan Username/Email & Sandi atau Google.
             </p>
 
             <form onSubmit={handleCreateUser} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
-                  Nama Lengkap
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Contoh: Budi Santoso"
-                  className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
+                    Nama Lengkap
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Budi Santoso"
+                    className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1 text-[#3A3A3C] dark:text-[#AEAEB2]">
+                    Username (opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="budi"
+                    className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                </div>
               </div>
 
               <div>
@@ -452,7 +623,7 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-medium text-[#3A3A3C] dark:text-[#AEAEB2]">
-                    Kata Sandi Login Tim
+                    Kata Sandi Login
                   </label>
                   <button
                     type="button"
@@ -469,10 +640,10 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    minLength={8}
+                    minLength={6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min. 8 karakter (kosongkan jika via Google)"
+                    placeholder="Min. 6 karakter (kosongkan jika via Google)"
                     className="w-full h-10 pl-3 pr-10 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
                   />
                   <button
@@ -546,15 +717,26 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
             </div>
 
             <form onSubmit={handleSaveEditUser} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium mb-1">Nama Lengkap</label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium mb-1">Nama Lengkap</label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1">Username</label>
+                  <input
+                    type="text"
+                    value={editUsername}
+                    onChange={(e) => setEditUsername(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.1] text-sm focus:outline-none focus:ring-2 focus:ring-[#007AFF]"
+                  />
+                </div>
               </div>
 
               <div>
@@ -578,7 +760,7 @@ export const RoleAccessPanel: React.FC<RoleAccessPanelProps> = ({
                 </label>
                 <input
                   type="password"
-                  minLength={8}
+                  minLength={6}
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
                   placeholder="Kosongkan jika tidak diubah"

@@ -205,7 +205,19 @@ export default function App() {
       setActiveSection('dashboard');
       changePageTokenRef.current = null;
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Gagal masuk dengan Google');
+      const rawMsg = err instanceof Error ? err.message : 'Gagal masuk dengan Google';
+      if (rawMsg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        setAuthError(
+          `Domain "${host}" belum diizinkan di Firebase Authentication. Tambahkan "${host}" di Firebase Console > Authentication > Settings > Authorized domains.`
+        );
+      } else if (rawMsg.includes('auth/popup-closed-by-user')) {
+        setAuthError('Jendela login Google ditutup sebelum selesai.');
+      } else if (rawMsg.includes('auth/popup-blocked')) {
+        setAuthError('Pop-up login Google diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.');
+      } else {
+        setAuthError(rawMsg);
+      }
     } finally {
       setIsGoogleLoading(false);
     }
