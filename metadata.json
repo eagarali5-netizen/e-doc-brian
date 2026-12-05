@@ -1,0 +1,6 @@
+{
+  "name": "E-Docs",
+  "description": "Responsive iOS Cupertino & Threads-style Bento document search dashboard with role-based access control, Google Drive real-time sync, and Apps Script backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
